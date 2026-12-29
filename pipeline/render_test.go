@@ -147,6 +147,55 @@ func TestLoadRenderSingle(t *testing.T) {
 	})
 }
 
+func TestLoadRenderErrors(t *testing.T) {
+	t.Run("missing template leaves output intact", func(t *testing.T) {
+		pd := newTestPD().WithTemplatesDir(t.TempDir()).WithOutputDir(t.TempDir())
+		target := filepath.Join(pd.OutputDir, "out.html")
+		writeFile(t, target, "keep")
+		if pd.LoadRenderSingle("missing.html", "out.html") != pd || len(pd.Errors) != 1 {
+			t.Fatalf("want one load error on the original, got %v", pd.Errors)
+		}
+		if got := readOut(t, target); got != "keep" {
+			t.Errorf("failed load changed output to %q", got)
+		}
+	})
+
+	t.Run("render errors follow existing errors only once", func(t *testing.T) {
+		pd := newTestPD().WithTemplatesDir(t.TempDir()).WithOutputDir(t.TempDir())
+		writeFile(t, filepath.Join(pd.TemplatesDir, "page.html"), "{{index .Data.items 2}}")
+		pd.SetData("items", []int{1})
+		seed := errors.New("previous step")
+		pd.AddError(seed)
+		pd.LoadRenderSingle("page.html", "out.html")
+		pd.LoadRenderRepeated("page.html", "missing", "{{KEY}}.html")
+		var execErr *ExecuteTemplateError
+		if len(pd.Errors) != 3 || pd.Errors[0] != seed || !errors.As(pd.Errors[1], &execErr) ||
+			!errors.Is(pd.Errors[2], ErrRepeatedDataNotFound) {
+			t.Fatalf("unexpected errors: %v", pd.Errors)
+		}
+	})
+
+	t.Run("repeated load failure skips rendering", func(t *testing.T) {
+		pd := newTestPD().WithTemplatesDir(t.TempDir()).WithOutputDir(t.TempDir())
+		pd.LoadRenderRepeated("missing.html", "missing", "{{KEY}}.html")
+		if len(pd.Errors) != 1 || errors.Is(pd.Errors[0], ErrRepeatedDataNotFound) {
+			t.Fatalf("want only the load error, got %v", pd.Errors)
+		}
+	})
+
+	t.Run("failed clone reports one error", func(t *testing.T) {
+		pd, _ := loadTemplate(t, "page.html", "content")
+		pd.RenderSingle("page.html", "out.html")
+		if len(pd.Errors) != 0 {
+			t.Fatalf("initial render failed: %v", pd.Errors)
+		}
+		pd.LoadRenderSingle("page.html", "next.html")
+		if len(pd.Errors) != 1 {
+			t.Fatalf("want only the clone error, got %v", pd.Errors)
+		}
+	})
+}
+
 func TestRenderRepeated(t *testing.T) {
 	t.Run("renders one file per entry incl. nested paths", func(t *testing.T) {
 		pd, out := loadTemplate(t, "page.html", "{{ .RepeatedKey }}={{ .RepeatedValue }}")

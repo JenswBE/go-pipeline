@@ -19,8 +19,8 @@ func (pd *PipeData) Must() {
 }
 
 // Clone clones the PipeData for reuse of common steps.
-// Note: For simplicity, Data and Errors are not cloned and keep the original pointer.
-// So, updating Data and Errors in a cloned PipeData will also affect the original one.
+// Data and existing error entries are shared. Appending an error to the clone
+// does not increase the length of the original Errors slice.
 func (pd *PipeData) Clone() *PipeData {
 	// Clone template
 	template, err := pd.Template.Clone()
@@ -43,8 +43,7 @@ func (pd *PipeData) Clone() *PipeData {
 // MustWithClones is a convenience wrapper which takes a slice of functions.
 // Each function receives a cloned version of the PipeData.
 // Must is called on the return value of each function.
-// Note: For simplicity, Data and Errors are not cloned and keep the original pointer.
-// So, updating Data and Errors in a cloned PipeData will also affect the original one.
+// See Clone for how Data and Errors are shared.
 func (pd *PipeData) MustWithClones(pipelines []func(pd *PipeData) *PipeData) *PipeData {
 	for _, p := range pipelines {
 		p(pd.Clone()).Must()
