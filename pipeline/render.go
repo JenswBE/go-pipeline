@@ -3,7 +3,6 @@ package pipeline
 import (
 	"log/slog"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 )
@@ -50,16 +49,30 @@ func (pd *PipeData) RenderSingle(templateName, targetPath string) *PipeData {
 }
 
 // LoadRenderSingle clones the PipeData, loads specified template and executes it.
-// Original PipeData is returned. Make sure to check Clone() on effects of cloning!
+// It returns the original PipeData with any load or render errors appended.
 func (pd *PipeData) LoadRenderSingle(templatePath, targetPath string) *PipeData {
-	// Check if PipeData is set
+	return pd.loadRender(templatePath, func(cloned *PipeData, file string) {
+		cloned.RenderSingle(file, targetPath)
+	})
+}
+
+func (pd *PipeData) loadRender(templatePath string, render func(*PipeData, string)) *PipeData {
 	if pd == nil {
 		return nil
 	}
 
 	cloned := pd.Clone()
-	_, file := path.Split(templatePath)
-	cloned.LoadGlob(templatePath).RenderSingle(file, targetPath)
+	if cloned.Template == nil {
+		return pd // Clone already added the error to pd.
+	}
+
+	// Collect only errors from this operation. A failed load must not truncate output.
+	cloned.Errors = nil
+	cloned.LoadGlob(templatePath)
+	if len(cloned.Errors) == 0 {
+		render(cloned, filepath.Base(templatePath))
+	}
+	pd.Errors = append(pd.Errors, cloned.Errors...)
 	return pd
 }
 
@@ -112,15 +125,9 @@ func (pd *PipeData) RenderRepeated(templateName, repeatedDataKey, targetPathTemp
 }
 
 // LoadRenderRepeated clones the PipeData, loads specified template and executes it.
-// Original PipeData is returned. Make sure to check Clone() on effects of cloning!
+// It returns the original PipeData with any load or render errors appended.
 func (pd *PipeData) LoadRenderRepeated(templatePath, repeatedDataKey, targetPathTemplate string) *PipeData {
-	// Check if PipeData is set
-	if pd == nil {
-		return nil
-	}
-
-	cloned := pd.Clone()
-	_, file := path.Split(templatePath)
-	cloned.LoadGlob(templatePath).RenderRepeated(file, repeatedDataKey, targetPathTemplate)
-	return pd
+	return pd.loadRender(templatePath, func(cloned *PipeData, file string) {
+		cloned.RenderRepeated(file, repeatedDataKey, targetPathTemplate)
+	})
 }
